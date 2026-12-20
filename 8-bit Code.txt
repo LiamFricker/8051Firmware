@@ -1,0 +1,23 @@
+MOV R7, #6 ;Store value 6 in R7 or N. This is the number of elements. Change this to 5, 8, 11 for the tests. 
+
+MOV R3, #2 ;Store value 2 in R3 or d. This is the common difference.
+MOV R2, #30H ;R2 now points to location 0x30 in memory
+ADD A, R2 ; Add starting location to A
+
+MOV R0, A ; R0 now points to location 0x30 in memory
+MOV @R0, #1 ;Store value 1 in 0x30 or a1. This is the starting value.
+MOV A, @R0 ; Store starting value in register A
+
+DEC R7 ; Decrement so it lines up
+
+LOOP:
+
+ADD A, R3 ; Add common difference to A
+MOV R1, A ; Store current value of A in R1
+
+ADD A, @R0 ; Add the previous value of the array to A
+INC R0 ; Update the pointer and have R2 point to the the current index of the array
+MOV @R0, A ; Store A in current value of the array
+MOV A, R1 ; Set A back to the current term of the non-sum array
+
+DJNZ R7, LOOP ;Decrement R7, check if equal to 0, and jump to LOOP if not

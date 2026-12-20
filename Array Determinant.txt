@@ -1,0 +1,155 @@
+ORG 0
+SJMP MAIN
+
+ORG 30H
+N1: DB "03,04,02,05" ;a=02, b=03, c=04, d=05
+DB 0
+
+ORG 50H
+MAIN: 
+MOV DPTR, #N1
+MOV R5, #0 ; Set R5 as a counter to keep track of the comma
+MOV R6, #2 ; Set R6 as a counter to keep track of whether we're on the first or second value
+MOV R7, #3 ; Set R7 as a counter to keep track of which value we're on. B=2, C=1, A=0. 
+
+LOOP:
+INC R5 ; Increment the Counter (it wouldn't make sense for comma to be the first value)
+MOV A, R5 ; Set A to R5
+MOVC A, @A+DPTR ; Move the value of DPTR to A
+SUBB A, #02CH ; jump to comma if found comma 
+JZ COMMA
+SJMP LOOP
+
+COMMA:
+DEC R5 ; Check the LSB
+MOV A, R5 ; Set A to R5
+MOVC A, @A+DPTR ;Move the value of DPTR to A
+SUBB A, #30H ; Get the number value
+MOV R4, A ; Move the value of DPTR to R4 
+
+DEC R5 ; Check the MSB
+MOV A, R5 ; Set A to R5
+MOVC A, @A+DPTR ; Move the value of DPTR to R4
+SUBB A, #30H ; Get the number value
+MOV B, #10 ; Set B to 10
+MUL AB ; Multiply AB to get the first digit. The MSB is discarded since it can be maximum 90 which is 8 bits
+
+ADD A, R4 ; Get the sum of the value
+INC DPTR ; Increment up to the comma again
+INC DPTR ; Increment up to the comma again
+INC DPTR ; Increment up to the comma again
+MOV R5, #0 ; Set R5 back to 0
+DEC R7 ; Decrement the term counter
+MOV R4, A ; Temporarily put A back in R4
+MOV A, R7 ; Set A to R7.
+JZ LAST ; JUMP to LAST if it's the last value
+MOV A, R4 ; Move the sum back into A
+DJNZ R6, FIRST ; JUMP to first if it's the first value
+
+MOV R3, A ; Put A in R3
+MOV B, R2 ; Move the first value to B
+MUL AB ; Multiply them
+MOV R0, #50H ; Set R0 to the output MSB
+MOV @R0, B ; Put the MSB of the multiplication in memory location #50H
+INC R0 ; Set R0 to the output LSB
+INC R6 ; Set R6 to 1
+MOV @R0, A ; Put the LSB of the multiplication in memory location #51H
+SJMP LOOP ; Jump back to LOOP 
+ 
+FIRST:
+MOV R2, A ; Put A in R2
+SJMP LOOP ; Jump back to LOOP
+
+LAST: 
+MOV A, R4 ; Move the sum back into A
+MOV R2, A ; Put A in R2
+CLR A ; Set A to 0
+MOVC A, @A+DPTR ; Move the value of DPTR to R4
+SUBB A, #30H ; Get the number value
+MOV B, #10 ; Set B to 10
+MUL AB ; Multiply AB to get the first digit. The MSB is discarded since it can be maximum 90 which is 8 bits
+MOV R4, A ; Move the value of DPTR to R4 
+
+INC DPTR ; Check the LSB spot
+CLR A ; Set A to 0
+MOVC A, @A+DPTR ;Move the value of DPTR to A
+SUBB A, #30H ; Get the number value
+ADD A, R4 ; Get the sum of the value
+
+MOV R3, A ; Put A in R3
+MOV B, R2 ; Move the first value to B
+MUL AB ; Multiply them
+MOV R3, B ; Put the MSB of the multiplication in R3
+MOV R2, A ; Put the LSB of the multiplication in R2
+
+MOV A, @R0 ; Set the LSB of C*B to A
+MOV R4, A ; Temporarily store this here
+MOV A, R2 ; Move it back
+SUBB A, R4 ; Subtract the LSB
+MOV @R0, A ; Store this difference in the Output LSB 
+MOV R4, A ; Temporarily store A in R4
+CLR A ; Set A to 0
+ADDC A, #0; Get the carry
+MOV R5, A ; Temporarily store the carry in R5
+MOV A, R4 ; Put A back
+
+MOV R1, #63H ; Set R1 to the output LSB LSB
+MOV B, #16 ; Set B to 16
+DIV AB ; Divide them to get the LSB (base 16)
+MOV R4, A ; Store A's value in R4 (MSB base 16)
+
+MOV A, #9 ; Put the value of 9 in A
+CLR C ; Clear the Carry
+SUBB A, R4 ; Is A > 9
+MOV A, B ; Store B's value in A (LSB base 16)
+JNC NOTHEX
+ADD A, #7 ; Get the ascii value if HEX
+NOTHEX:
+ADD A, #30H ; Get the ascii value
+MOV @R1, A ; Store this in the output LSB MSB
+DEC R1 ; Set R1 to the output LSB MSB
+
+MOV A, #9 ; Put the value of 9 in A
+CLR C ; Clear the Carry
+SUBB A, R4 ; Is A > 9
+MOV A, R4 ; Put the MSB base 16 back in A
+JNC NOTHEXA
+ADD A, #7 ; Get the ascii value if HEX
+NOTHEXA:
+ADD A, #30H ; Get the ascii value
+MOV @R1, A ; Store this in the output LSB LSB
+
+DEC R0 ; Set R0 to the output MSB
+MOV A, @R0 ; Set the MSB of C*B to A
+MOV R4, A ; Temporarily store this here
+MOV A, R3 ; Move it back
+SUBB A, R4 ; Subtract the MSB
+SUBB A, R5 ; Subtract the Carry
+MOV @R0, A ; Store this difference in the Output MSB 
+
+DEC R1 ; Set R1 to the output MSB LSB
+MOV B, #16 ; Set B to 16
+DIV AB ; Divide them to get the LSB (base 16)
+MOV R4, A ; Store A's value in R4 (MSB base 16)
+
+MOV A, #9 ; Put the value of 9 in A
+CLR C ; Clear the Carry
+SUBB A, R4 ; Is A > 9
+MOV A, B ; Store B's value in A (LSB base 16)
+JNC NOTHEXAD
+ADD A, #7 ; Get the ascii value if HEX
+NOTHEXAD:
+ADD A, #30H ; Get the ascii value
+MOV @R1, A ; Store this in the output MSB LSB
+DEC R1 ; Set R1 to the output MSB MSB
+
+MOV A, #9 ; Put the value of 9 in A
+CLR C ; Clear the Carry
+SUBB A, R4 ; Is A > 9
+MOV A, R4 ; Put the MSB base 16 back in A
+JNC NOTHEXADE
+ADD A, #7 ; Get the ascii value if HEX
+NOTHEXADE:
+ADD A, #30H ; Get the ascii value
+MOV @R1, A ; Store this in the output MSB MSB
+

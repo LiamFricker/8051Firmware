@@ -1,0 +1,365 @@
+ORG 0
+    SJMP MAIN ; jump to main body
+
+ORG 000BH
+    SJMP INTERRUPT ; jump to the Timer 0 interrupt
+
+;; define E, FWD, REV (MOTOR DIRECTION), SWO, and RS signals
+SWO EQU P2.0
+REV EQU P3.0 
+E EQU P3.1
+FWD EQU P3.2 
+RS EQU P3.3 
+
+MAIN:
+	
+	; initialise the display
+	; see instruction set for details
+	CLR RS ; clear RS - indicates that instructions are being sent to the module
+
+	MOV P1,#38H ;; 0011 1000 Set Interface data length to 8 bits, 2 line, 5x7 font
+	CALL PulseE
+	; entry mode set
+	MOV P1,#06H ;; 0000 0110 set to increment with no shift
+	CALL PulseE
+	; display on/off control
+	MOV P1,#0FH ;; 0000 1111 display on, the cursor on and blinking on
+	Call PulseE
+	; send data
+	
+	MOV P1, #01H ; clear display please
+	CALL PulseE
+	
+	SETB RS ; clear RS - indicates that data is being sent to module
+	
+    MOV TMOD, #51H   ; Timer 1 Event Mode Timer 0 Mode 1 
+
+    MOV TH0, #0ECH ; load timer value for 5ms = 5000 clocks => (65536 - 5000) = 60536  => EC78
+    MOV TL0, #78H ;
+	
+    SETB EA ; Enable all interrupts
+	SETB ET0 ; Enable Timer 0 interrupt
+		
+	CALL flip ; Initialize the Forward display.
+	CALL setDirection ; Initalize the Motor behavior
+	
+    SETB TR0 ; Start Timer 0
+	SETB TR1 ; Start Timer 1
+	
+	
+	
+
+LOOP:
+    JMP $     ; Infinite Loop until termination
+
+INTERRUPT:
+	
+	CLR TR0 ; Stop Timer 0
+	CLR TR1 ; Stop Timer 1 	
+	
+	MOV A, TL1 ; Move Timer 1's LSB to A
+    MOV R0, A ; Store LSB in R0
+    MOV A, TH1 ; Move Timer 1's MSB to A
+    MOV R1, A ; Store high byte in R1
+    MOV TL1, #00H ; Clear Timer 1 LSB
+    MOV TH1, #00H ; Clear Timer 1 MSB
+
+    MOV A, R0 ; Move the LSB of rotations to A
+    MOV B, #2 ; Simplify by multiplying by 2
+    MUL AB ; Multiply to get the rotations/s (divided by 100 since we'll handle that later)
+	MOV R2, A ; Move the LSB LSB of rotations/s to R2
+	MOV R3, B ; Move the LSB MSB of rotations/s to R3. This can be maximum of 1 in hex
+	
+    MOV A, R1 ; Move the MSB of rotations to A
+    MOV B, #2 ; Simplify by multiplying by 2
+    MUL AB ; Multiply to get the rotations/s (divided by 100 since we'll handle that later)
+	MOV R0, A ; Move the MSB LSB of rotations/s to R0
+	MOV R1, B ; Move the MSB MSB of rotations/s to R1. This can be maximum of 1 in hex
+	
+;MSB initial
+	MOV A, R1 ; Set A to the MSB Carry
+	JNZ MSB_CARRY ; If carry != 1:
+	MOV A, R0 ; Set A to the MSB
+	MOV B, #10 ; Set B to 10 
+	DIV AB ; Divide by 10
+	MOV R1, A ; Temporaily store A in R1
+	MOV A, B ; Put the remainder in A
+	ADD A, R3 ; Add the LSB Carry to A
+	MOV B, #10 ; Set B to 10 
+	DIV AB ; Divide by 10
+	MOV R4, B ; Store Remainder in R4 to be used later
+	ADD A, R1 ; Add the old quotient and the carry
+	MOV B, #10 ; Set B to 10 
+	DIV AB ; Divide by 10
+	MOV R5, B ; Store Remainder in R5 to be used later
+	MOV R6, A; Store quotient in R6 to be used later
+	SJMP LSB ; Jump past else block
+	
+MSB_CARRY: ; ELSE
+	MOV A, R0 ; Set A to the MSB
+	MOV B, #10 ; Set B to 10 
+	DIV AB ; Divide by 10
+	MOV R1, A ; Temporaily store A in R1
+	MOV A, B ; Put the remainder in A
+	ADD A, R3 ; Add the LSB Carry to A
+	ADD A, #6 ; Add the MSB Carry to A
+	MOV B, #10 ; Set B to 10 
+	DIV AB ; Divide by 10
+	MOV R4, B ; Store Remainder in R4 to be used later
+	ADD A, R1 ; Add the old quotient and the carry
+	ADD A, #5 ; Add the MSB Carry to A
+	MOV B, #10 ; Set B to 10 
+	DIV AB ; Divide by 10
+	MOV R5, B ; Store Remainder in R5 to be used later
+	ADD A, #2 ; Add the MSB Carry to A
+	MOV R6, A; Store quotient in R6 to be used later
+	
+LSB:
+	MOV A, R2 ; Set A to the LSB (Max 255)
+	MOV B, #10 ; Set B to 10 
+	DIV AB ; Divide by 10
+	MOV R3, A ; Store A somewhere (Max 25)
+	MOV R2, B; Mov remainder to R2 (Max 9)
+	MOV B, #6 ; Set B to 6
+	MOV A, R4 ; Set B to the LSD of the top MSB
+	MUL AB ; Multiply (max = 54dec)
+	ADD A, R2 ; Move back lowest digit 
+	MOV B, #10 ; Set B to 10 
+	DIV AB ; Divide by 10
+	MOV 30H, B ; Store B in the 3rd digit
+	ADD A, R3 ; This gives us the rest of the quotient. This is roughly max 30-40dec 
+	MOV R3, A ; Store back in R3 for safe keeping
+	
+	MOV B, #5 ; Set B to 5
+	MOV A, R4 ; Set B to the LSD of the top MSB
+	MUL AB ; Multiply (max = 45dec)
+	ADD A, R3 ; Add up the quotient
+	MOV R3, A ; Store back in R3 for safe keeping
+	MOV B, #6 ; Set B to 6
+	MOV A, R5 ; Set B to the middle digit of the top MSB
+	MUL AB ; Multiply (max = 54dec)
+	ADD A, R3 ; Add up the quotient ; Since A is now 2 digit, we can directly add them up since 40 + 54 + 45 = 140 = within 8 bits
+	MOV B, #10 ; Set B to 10 
+	DIV AB ; Divide by 10
+	MOV 31H, B ; Store B in the 4th digit
+	MOV R3, A ; Store back in R3 for safe keeping. This is roughly max 14dec
+	
+	MOV B, #2 ; Set B to 2
+	MOV A, R4 ; Set B to the LSD of the top MSB
+	MUL AB ; Multiply (max = 18dec)
+	ADD A, R3 ; Add up the quotient
+	MOV R3, A ; Store back in R3 for safe keeping
+	MOV B, #5 ; Set B to 5
+	MOV A, R5 ; Set B to the middle digit of the top MSB
+	MUL AB ; Multiply (max = 45dec)
+	ADD A, R3 ; Add up the quotient
+	MOV R3, A ; Store back in R3 for safe keeping
+	MOV B, #6 ; Set B to 6
+	MOV A, R6 ; Set B to the MSD of the top MSB
+	MUL AB ; Multiply (max = 54dec)
+	ADD A, R3 ; Add up the quotient ; Since A is now 2 digit, we can directly add them up since 14 + 18 + 54 + 45 = 131 = within 8 bits
+	MOV B, #10 ; Set B to 10 
+	DIV AB ; Divide by 10
+	MOV 32H, B ; Store B in the 5th digit
+	MOV R3, A ; Store back in R3 for safe keeping. This is roughly max 13dec
+	
+;MSB
+	MOV B, #2 ; Set B to 2
+	MOV A, R5 ; Set B to the middle digit of the top MSB
+	MUL AB ; Multiply (max = 18dec)
+	ADD A, R3 ; Add up the quotient
+	MOV R3, A ; Store back in R3 for safe keeping
+	MOV B, #5 ; Set B to 5
+	MOV A, R6 ; Set B to the MSD of the top MSB
+	MUL AB ; Multiply (max = 45dec)
+	ADD A, R3 ; Add up the quotient ; Since A is now 2 digit, we can directly add them up since 13 + 18 + 45 = 76 = within 8 bits
+	MOV B, #10 ; Set B to 10 
+	DIV AB ; Divide by 10
+	MOV 33H, B ; Store B in the 6th digit
+	MOV R3, A ; Store back in R3 for safe keeping. This is roughly max 7dec
+	
+	MOV B, #2 ; Set B to 2
+	MOV A, R6 ; Set B to the MSD of the top MSB
+	MUL AB ; Multiply (max = 18dec)
+	ADD A, R3 ; Add up the quotient ; Since A is now 2 digit, we can directly add them up since 18 + 7 = 20 = within 8 bits
+	MOV B, #10 ; Set B to 10 
+	DIV AB ; Divide by 10
+	MOV 34H, B ; Store B in the 7th digit 
+	MOV 35H, A ; Store A in the 8th digit
+
+;Since it's very unlikely that there will be an eighth digit, I will be ignoring the eighth digit
+;Theoretically, if we do the math, the maximum will be (256 * 255 + 255) * 200 = 13107000 which is indeed 8 digits 
+;However, I greatly prefer the LCD display to look neat and aligned than to have an 8th digit just for the case
+;we're testing a hyperspeed motor. Just incase, I will keep it commented out.
+
+;EIGHTH
+	;; 8th digit
+	;MOV R1, #35H ; Set R1 to the address of the Most Significant Digit
+	;MOV A, @R1 ; Mov the 8th digit to A
+	;ADD A, #30H ; Convert A to Ascii
+	;CALL sendCharacter ; Set A to the 1e6 Digit (1000000)
+
+;SEVENTH
+	
+	; 7th digit
+	MOV R1, #34H ; Set R1 to the address of the Most Significant Digit
+	MOV A, @R1 ; Mov the 7th digit to A
+	
+;SIX: ; 6th digit
+	ADD A, #30H ; Convert A to Ascii
+	CALL sendCharacter ; Set A to the 1e6 Digit (1000000)
+	DEC R1 ; Set R1 to the address of the sixth digit
+	MOV A, @R1 ; Mov the 6th digit to A
+	
+;FIVE: ; 5th digit
+	ADD A, #30H ; Convert A to Ascii
+	CALL sendCharacter ; Set A to the 1e5 Digit (100000)
+	DEC R1 ; Set R1 to the address of the fifth digit
+	MOV A, @R1 ; Mov the 5th digit to A
+	
+;FOUR: ; 4rd digit
+	ADD A, #30H ; Convert A to Ascii
+	CALL sendCharacter ; Set A to the 1e4 Digit (10000)
+	DEC R1 ; Set R1 to the address of the fourth digit
+	MOV A, @R1 ; Mov the 4th digit to A
+	
+;THREE: ; 3rd digit
+	ADD A, #30H ; Convert A to Ascii
+	CALL sendCharacter ; Set A to the 1e3 Digit (1000)
+	DEC R1 ; Set R1 to the address of the third digit
+	MOV A, @R1 ; Mov the 3rd digit to A
+	
+;TWO: ; 2nd digit (always 0)
+	ADD A, #30H ; Convert A to Ascii
+	CALL sendCharacter ; Set A to the 1e2 Digit (100)
+	MOV A, #0 ; Set A to 0
+	ADD A, #30H ; Convert A to Ascii
+	CALL sendCharacter ; Set A to the 1e1 Digit (10)
+	CALL sendCharacter ; Set A to the 1e0 Digit (1)
+	
+	MOV TH0, #0ECH ; Set Timer 0 for next 5ms
+    MOV TL0, #078H ; 
+	
+	CLR RS ; clear RS - indicates that instructions are being sent to the module
+
+	MOV P1, #80H ; clear display please
+	CALL PulseE
+	
+	SETB RS ; clear RS - indicates that data is being sent to module
+	
+	CALL setDirection
+	
+	SETB TR0 ; Restart Timer 0
+	SETB TR1 ; Restart Timer 1
+    RETI
+	
+	JMP $ ; To catch anything 
+
+setDirection:
+	CLR A ; clear A
+	MOV 20H, #0 ; clear location 20H
+	MOV C, SWO ; put SW0 value in carry
+	MOV ACC.0, C ; then move to ACC.0
+	MOV C, F0 ; move current motor direction in carry
+	MOV 0, C ; and move to LSB of location 20H (which has bit address 0)
+	CJNE A, 20H, changeDir ; | compare SW0 (LSB of A) with F0 (LSB of 20H)
+	; | - if they are not the same, the motor's direction needs to be reversed
+	JMP finish ; if they are the same, motor's direction does not need to be changed
+	
+changeDir:
+	CLR REV ; |
+	CLR FWD ; | stop motor
+	CALL clearTimer ; reset timer 1 (revolution count restarts when motor direction changes)
+	MOV C, SWO ; move SW0 value to carry
+	MOV F0, C ; and then to F0 - this is the new motor direction
+	
+flip:
+	CLR RS ; clear RS - indicates that instructions are being sent to the module
+	CALL PulseE
+	
+	MOV P1, #0C0H ; go to front of 2nd line
+	CALL PulseE
+	CALL PulseE
+	
+	SETB RS ; clear RS - indicates that data is being sent to module
+	
+	JC forward ; Jump to forward if Carry = 1
+	MOV A, #'R' ; Set A to R
+	CALL sendCharacter ; Set A 
+	MOV A, #'E' ; Set A to E
+	CALL sendCharacter ; Set A 
+	MOV A, #'V' ; Set A to V
+	CALL sendCharacter ; Set A 
+	MOV A, #'E' ; Set A to E
+	CALL sendCharacter ; Set A 
+	MOV A, #'R' ; Set A to R
+	CALL sendCharacter ; Set A 
+	MOV A, #'S' ; Set A to S
+	CALL sendCharacter ; Set A 
+	MOV A, #'E' ; Set A to E
+	CALL sendCharacter ; Set A
+	
+	CLR RS ; clear RS - indicates that instructions are being sent to the module
+	
+	MOV P1, #80H ; go to front of 1st line
+	CALL PulseE
+	
+	SETB RS ; clear RS - indicates that data is being sent to module
+	SJMP stopread
+forward:
+	
+	MOV A, #'F' ; Set A to F
+	CALL sendCharacter ; Set A 
+	MOV A, #'O' ; Set A to O
+	CALL sendCharacter ; Set A 
+	MOV A, #'R' ; Set A to R
+	CALL sendCharacter ; Set A 
+	MOV A, #'W' ; Set A to W
+	CALL sendCharacter ; Set A 
+	MOV A, #'A' ; Set A to A
+	CALL sendCharacter ; Set A 
+	MOV A, #'R' ; Set A to R
+	CALL sendCharacter ; Set A 
+	MOV A, #'D' ; Set A to D
+	CALL sendCharacter ; Set A 
+	
+	CLR RS ; clear RS - indicates that instructions are being sent to the module
+	
+	MOV P1, #80H ; go to front of 1st line
+	CALL PulseE
+	
+	SETB RS ; clear RS - indicates that data is being sent to module
+stopread:
+	
+	MOV ACC.0, C ; Store the carry in A temporarily
+	MOV REV, C ; move SW0 value (in carry) to motor control bit 1
+	CPL C ; invert the carry
+	MOV FWD, C ; | and move it to motor control bit 0 (it will therefore have the opposite
+	; | value to control bit 1 and the motor will start
+	; | again in the new direction)
+finish:
+	RET ; return from subroutine
+clearTimer:
+	CLR A ; reset revolution count in A to zero
+	CLR TR1 ; stop timer 1
+	MOV TL1, #0 ; reset timer 1 low byte to zero
+	;SETB TR1 ; start timer 1
+	RET ; return from subroutine
+
+
+
+sendCharacter:
+	MOV P1,A 
+	CALL PulseE
+	RET
+delay:
+	;;delay loop to make sure LCD module has
+	;enough to execute command following the Enable Pulse
+	MOV R0, #50
+	DJNZ R0, $
+	RET
+PulseE:
+	SETB E ; negative edge on E
+	CLR E	
+	CALL delay
+	RET

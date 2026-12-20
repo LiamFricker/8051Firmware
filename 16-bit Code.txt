@@ -1,0 +1,58 @@
+MOV B, #20 ;Store value 20 in B or N. This is the number of elements. Change this to 17, 20 for the tests. 
+
+MOV R4, #2 ;Store value 2 in R4 or d(low). This is the common difference low bit.
+MOV R5, #0 ;Store value 0 in R5 or d(high). This is the common difference high bit.
+
+MOV R1, #50H ; R1 now points to location 0x50 in memory where the array will be stored
+MOV @R1, #0 ;Store value 0 in 0x51 or a1(high). This is the high bit of the starting value.
+MOV A, #0 ; Store the value of 0 in A
+ADD A, @R1 ; Store the high bit of the first term in A
+MOV R3, A ; Store the high bit of the first term in register 3
+MOV R7, A ; Store the high bit of the first cumalative sum term in register 7
+
+INC R1 ; Increment the pointer to point at the low bit of array.
+MOV @R1, #0FAH ; Store value FA in 0x50 or a1(low). This is the low bit of the starting value.
+MOV A, #0 ; Store the value of 0 in A
+ADD A, @R1 ; Store the low bit of the first term in A
+MOV R2, A ; Store the low bit of the first term in register 2
+MOV R6, A ; Store the low bit of the first cumalative sum term in register 6
+
+DEC B ; Decrement so it lines up
+
+LOOP:
+
+;Common Difference
+;Low Byte
+MOV A, R2 ; Store the value of the previous term in A
+ADD A, R4 ; Add common difference to A
+MOV R2, A ; Update to the current term
+
+;High Byte
+MOV A, R3 ; Store the value of the previous term in A
+ADDC A, R5 ; Add common difference and the carry to A
+MOV R3, A ; Update to the current term
+
+;Cumalative Sum
+;Low Byte
+MOV A, R6 ; Store the value of the previous cumalative sum term in A
+ADD A, R2 ; Add the value of the current term to A
+MOV R6, A ; Update to the current cumalative sum term
+
+;High Byte
+MOV A, R7 ; Store the value of the previous cumalative sum term in A
+ADDC A, R3 ; Add the value of the current term and the carry to A
+MOV R7, A ; Update to the current cumalative sum term
+
+INC R1 ; Update the pointer to point to the next index in the array
+
+;Updating the array
+;High Byte
+MOV A, R7 ; Store the cumalative sum of the array to A
+MOV @R1, A ; Store A in current value of the array
+INC R1 ; Update the pointer to point to the high byte of the current term
+
+;Low Byte
+MOV A, R6 ; Store the cumalative sum of the array to A
+MOV @R1, A ; Store A in current value of the array
+
+DJNZ B, LOOP ;Decrement B, check if equal to 0, and jump to LOOP if not
